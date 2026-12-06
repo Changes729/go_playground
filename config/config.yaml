@@ -1,0 +1,22 @@
+# fs_server 配置文件
+# 路径均为相对路径时，相对于程序运行目录
+
+# HTTP(S) 监听端口，缺省 3000
+port: 3000
+
+# 可选 HTTPS：enable 置为 true 后以 TLS 方式监听同一端口
+# 证书/私钥随 public/ 一并拷贝到 dist/ 下，缺省文件名如下
+tls:
+  enable: false
+  cert: server.crt
+  key: server.key
+
+# fs 文件服务：把 root 指定的文件夹通过 GET <prefix>/... 暴露出去
+fs:
+  root: ./files
+  prefix: /fs
+  show_hidden: false  # 隐藏文件（"." 开头）是否可见；false 时完全不可访问，改配置后重启生效
+
+# service 分支专用：前端浏览器可执行文件
+service:
+  chrome: /usr/bin/chromium-browser
