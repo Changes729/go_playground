@@ -1,4 +1,4 @@
-/** web 静态文件服务：prefix -> root，文件存在则返回，不存在一律 404，缺失逻辑交给页面 JS 处理 */
+/** web 静态文件服务：prefix -> root，文件存在则返回；未命中一律通配符兜底到站点入口 index.html（/ 挂载点），默认由前端接管 */
 package main
 
 import (
@@ -52,25 +52,31 @@ func (h *web_handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	full := filepath.Join(h.root, filepath.FromSlash(rel))
 
 	info, err := os.Stat(full)
-	if err != nil {
-		// 文件不存在：不返回任何内容，交给页面 JS 处理
-		http.NotFound(w, r)
-		return
-	}
-
-	if info.IsDir() {
+	if err == nil && info.IsDir() {
 		// 目录请求补尾斜杠，保证页面内相对资源链接可用
 		if !strings.HasSuffix(r.URL.Path, "/") {
 			http.Redirect(w, r, h.redirect_base()+name+"/", http.StatusMovedPermanently)
 			return
 		}
-		// 目录按约定回退 index.html；没有 index.html 仍 404，不做目录列表
+		// 目录按约定回退目录内 index.html
 		full = filepath.Join(full, "index.html")
-		if _, err := os.Stat(full); err != nil {
-			http.NotFound(w, r)
-			return
-		}
 	}
 
-	http.ServeFile(w, r, full)
+	// 命中文件则返回；未命中一律通配符兜底到站点入口 index.html（/ 挂载点），默认由前端接管处理
+	if h.serve_file(w, r, full) {
+		return
+	}
+	if h.serve_file(w, r, filepath.Join(h.root, "index.html")) {
+		return
+	}
+	http.NotFound(w, r)
+}
+
+// 文件存在则返回并报告 true
+func (h *web_handler) serve_file(w http.ResponseWriter, r *http.Request, path string) bool {
+	if _, err := os.Stat(path); err != nil {
+		return false
+	}
+	http.ServeFile(w, r, path)
+	return true
 }

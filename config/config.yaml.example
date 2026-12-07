@@ -1,5 +1,7 @@
 # fs_server 配置文件
-# 路径均为相对路径时，相对于程序运行目录
+# 相对路径相对于程序运行目录；在仓库根目录以
+#   go run ./src -config config/config.yaml
+# 运行时，test/ 下的测试页与测试文件按下方路径生效
 
 # HTTP(S) 监听端口，缺省 3000
 port: 3000
@@ -13,10 +15,13 @@ tls:
 
 # fs 文件服务：把 root 指定的文件夹通过 GET <prefix>/... 暴露出去
 fs:
-  root: ./files
+  root: test/www
   prefix: /fs
   show_hidden: false  # 隐藏文件（"." 开头）是否可见；false 时完全不可访问，改配置后重启生效
 
-# service 分支专用：前端浏览器可执行文件
-service:
-  chrome: /usr/bin/chromium-browser
+# web 静态文件服务：文件存在则返回；未命中路径一律通配符兜底到站点入口 index.html
+# （/ 挂载点），默认由前端接管处理
+# prefix "/" 接管全站根路径；嵌套前缀按长度降序注册，/fs 比 "/" 更具体、优先匹配
+web:
+  root: test/www
+  prefix: /

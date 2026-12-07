@@ -1,0 +1,46 @@
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  font-family: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  color: #1a1a1a;
+  background: #fff;
+}
+
+header {
+  padding: 16px 24px;
+  border-bottom: 1px solid #e5e5e5;
+  background: #fafafa;
+}
+
+h1 {
+  margin: 0 0 8px;
+  font-size: 18px;
+}
+
+nav a {
+  margin-right: 16px;
+  color: #06c;
+  text-decoration: none;
+}
+
+nav a:hover {
+  text-decoration: underline;
+}
+
+main {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 24px;
+}
+
+#view h2 {
+  margin-top: 0;
+}
+
+code {
+  background: #f2f2f2;
+  padding: 2px 5px;
+  border-radius: 4px;
+  font-size: 0.9em;
+}

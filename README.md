@@ -1,144 +1,145 @@
-# fs_server（service 分支）
+# Go-Flat
 
-基于 Go 的轻量文件服务。单进程提供 HTTP(S) Web 服务，通过 yaml 配置文件把一个或多个本地文件夹以只读形式（fs 目录浏览 / web 静态文件）通过 `GET` 暴露出去，面向 Linux 终端部署。
+[中文](#中文) | [English](#english)
 
-> 本分支是 `main` 分支的分岔：在 main 全部基础功能之上，增加了 web 静态文件服务。只要 fs 目录浏览时请使用 `main` 分支。
+---
 
-## 功能
+## 中文
 
-- **HTTP 服务（:3000）**：默认监听 `:3000`，端口可在配置文件中修改
-- **HTTPS 服务**：配置 `tls.enable: true` 后同一端口切换为 TLS 端点（证书/私钥路径可配，`public/` 内置自签证书随构建拷贝到 `dist/`）
-- **fs 文件服务**：prefix 映射到 root，通过 `GET <prefix>/...` 浏览目录与下载文件，仅允许 GET；支持数组配置多个映射
-- **web 静态文件服务**：prefix 映射到另一 root；文件存在则返回，不存在一律 404（无目录列表，缺失交给页面 JS 处理）；prefix 设为 `/` 时接管全站根路径（fs 前缀不受影响）；支持数组配置多个映射
-- **隐藏文件控制**：`fs.show_hidden: false`（缺省）时隐藏文件（"." 开头）完全不可访问——目录列表过滤点条目、直接访问路径含点段一律返回 404（无任何运行时旁路）；置为 `true` 后全部正常可见；手动调整即修改配置文件后重启（systemd 自动拉起），每条 fs 映射独立设置
-- **yaml 配置**：`-config` 传入配置文件路径，端口、TLS、fs/web 映射集中管理，全部有缺省值
+一个对 Flat-file CMS 友好的轻量文件服务。单进程提供 HTTP(S) 服务，通过 yaml 配置文件把本地资源挂载到网页上：
 
-## 目录结构
+- **fs** —— 把本地文件夹以只读方式暴露在网页上（目录列表 + `GET` 下载）；
+- **web** —— 挂载本地静态网页，未命中的路径一律兜底到站点入口 `index.html`，由前端接管路由（天然的 Flat-file CMS / SPA 前端页面）。
 
+### 为什么做这个
+
+从相关性来说，Go-Flat 和 [dufs](https://github.com/sigoden/dufs) 很像：希望用非常简单的技术栈（Go + gorilla/mux + yaml.v3），满足清晰精简的需求。
+
+初步调研的结论是 [caddy](https://github.com/caddyserver/caddy) 可以完全覆盖本工程的全部功能，但是 `less is more`——本工程仅在限定设计考量下，提供尽可能精简的设计与解决方案。
+
+### 功能
+
+- **HTTP(S) 服务**：默认监听 `:3000`；配置 `tls.enable: true` 后同一端口切换为 HTTPS（证书/私钥路径可配，`public/` 内置自签证书随构建拷贝到 `dist/`）
+- **fs 文件服务**：prefix 映射 root，`GET <prefix>/...` 浏览目录与下载文件，仅允许 GET（只读）；`show_hidden: false` 时隐藏文件（`.` 开头）完全不可访问；支持数组配置多个映射
+- **web 静态文件服务**：prefix 映射 root，文件存在则返回；未命中路径一律通配符兜底到站点入口 `index.html`（`/` 挂载点），默认由前端接管处理；支持数组配置多个映射
+- **yaml 配置**：全部字段有缺省值，`-config` 一参接管端口、TLS、fs/web 映射
+
+### 快速开始
+
+```sh
+./script/build.sh          # 编译并产出 dist/（二进制 + public/ 资源）
+cd dist
+./go_bin -config ../config/config.yaml
 ```
-.
-├── script/
-│   └── build.sh        # 一键构建脚本
-├── src/                # Go 源码（module: fs_server）
-├── public/             # 随二进制分发的资源（TLS 证书等）
-│   ├── server.crt
-│   └── server.key
-├── config/
-│   ├── config.yaml     # 配置文件
-│   └── example.service # systemd 用户服务示例
-└── .vscode/
-    └── tasks.json      # VS Code 一键构建任务
+
+默认配置下访问：
+
+```sh
+curl http://localhost:3000/fs/       # fs：目录列表 + 只读下载
+curl http://localhost:3000/          # web：静态页面，未命中路径兜底到 index.html
 ```
 
-## 配置文件
+### 配置
 
-`config/config.yaml`（单对象写法，与列表写法等价）：
+`config/config.yaml.example`（fs/web 均支持单对象或对象列表两种写法）：
 
 ```yaml
 port: 3000          # 监听端口，缺省 3000
 
 tls:
-  enable: false     # true 时以 HTTPS 监听
+  enable: false     # true 时同一端口以 HTTPS 监听
   cert: server.crt  # 证书路径（相对运行目录）
   key: server.key   # 私钥路径（相对运行目录）
 
 fs:
-  root: ./files     # 对外暴露的文件夹（相对运行目录）
+  root: test/www    # 对外暴露的文件夹（相对运行目录）
   prefix: /fs       # GET 访问前缀
-  show_hidden: false # 隐藏文件（"." 开头）是否可见；false 时完全不可访问，改配置后重启生效
+  show_hidden: false  # 隐藏文件是否可见；false 时完全不可访问，改配置后重启生效
 
 web:
-  root: ./www       # 静态文件根目录（相对运行目录）
-  prefix: /web      # GET 访问前缀；设为 "/" 时接管全站根路径
-```
-
-数组写法（多组映射；各组独立 root/prefix/show_hidden）：
-
-```yaml
-fs:
-  - root: /data/movies
-    prefix: /movies
-  - root: /data/docs
-    prefix: /docs
-    show_hidden: true
-
-web:
-  - root: ./dist            # 前端静态资源
-    prefix: /app
-  - root: ./www             # 接管根路径
-    prefix: /
+  root: test/www    # 静态文件根目录（相对运行目录）
+  prefix: /         # 设为 "/" 时接管全站根路径，未命中路径兜底到 index.html
 ```
 
 说明：
 
-- 相对路径均相对于程序运行目录（`dist/`）
-- `port`、`tls` 与 fs/web 各字段省略时使用缺省值：端口 `3000`、HTTP 明文、fs 根 `./files` + `/fs` 前缀 + 隐藏文件不可访问、web 根 `./www` + `/web` 前缀
-- fs/web 段可写单个对象或对象列表，两种写法可混用；所有前缀（fs+web 合并）必须全局唯一，重复在启动时报错退出；嵌套前缀允许（如 fs `/docs` 与 fs `/docs/private`），注册时按 prefix 降序排列，长前缀（更具体）优先匹配，不会被短前缀覆盖
-- `fs.prefix` 不允许为 `/`（fs 依赖目录列表语义）；web 前缀 `/` 至多一条，作为 catch-all 最后注册
-- 启用 TLS 后同一端口只提供 HTTPS；自签证书已在 `subjectAltName` 中包含 `localhost` / `127.0.0.1`，浏览器访问不会遇到告警页
+- 相对路径均相对于程序运行目录；缺省值为端口 `3000`、HTTP 明文、fs 根 `./files` + `/fs` 前缀、web 根 `./www` + `/web` 前缀
+- 所有前缀（fs + web 合并）必须全局唯一；注册时按前缀降序排列，长前缀（更具体）优先匹配，`/` catch-all 天然落在最后
+- `fs.prefix` 不允许为 `/`（fs 依赖目录列表语义）；web 前缀 `/` 至多一条
 
-## 一键构建
+运行示例：`go run ./src -config config/config.yaml`，`test/` 下的测试页演示了 fs 目录列表与前端 JS 路由两种模式。
 
-脚本会新建 `dist/` 文件夹，把编译出的二进制和 `public/` 下的内容一并拷贝进去。第一个参数为二进制名（缺省 `go_bin`）：
+### systemd 部署
+
+参考 `config/example.service`，把 `[dir_path]`、`[exec_path]`、`[config_path]` 替换为实际绝对路径后，放置到 `~/.config/systemd/user/` 并 `systemctl --user enable --now fs_server`。
+
+---
+
+## English
+
+A lightweight file service that is friendly to Flat-file CMS. A single process serves HTTP(S), mounting local resources onto the web via a yaml config file:
+
+- **fs** — exposes a local folder as read-only content on the web (directory listing + `GET` downloads);
+- **web** — mounts a local static site; any unmatched path falls back to the site entry `index.html`, letting the front end take over routing (a natural fit for Flat-file CMS / SPA pages).
+
+### Why this exists
+
+In terms of relevance, Go-Flat is similar to [dufs](https://github.com/sigoden/dufs): the goal is a very simple tech stack (Go + gorilla/mux + yaml.v3) that satisfies clear, minimal requirements.
+
+Initial research suggests [caddy](https://github.com/caddyserver/caddy) can already cover every feature of this project, but `less is more` — this project deliberately offers the leanest possible design and solution under a limited set of design considerations.
+
+### Features
+
+- **HTTP(S) service**: listens on `:3000` by default; with `tls.enable: true` the same port switches to HTTPS (cert/key paths configurable; the self-signed certs bundled in `public/` are copied into `dist/` at build time)
+- **fs file service**: prefix maps to root; browse directories and download files via `GET <prefix>/...`, GET-only (read-only); with `show_hidden: false`, hidden files (starting with `.`) are completely inaccessible; supports multiple mappings as a list
+- **web static file service**: prefix maps to root; existing files are served as-is; any unmatched path falls back to the site entry `index.html` (the `/` mount point), where the front end takes over by default; supports multiple mappings as a list
+- **yaml config**: every field has a default; a single `-config` flag manages port, TLS, and fs/web mappings
+
+### Quick start
 
 ```sh
-./script/build.sh            # 产出 dist/go_bin
-./script/build.sh fs         # 产出 dist/fs
-```
-
-构建产物布局（程序按相对路径读取资源，请在 `dist/` 目录内运行）：
-
-```
-dist/
-├── go_bin          # 可执行文件（名字由第一个参数指定）
-├── server.crt      # 来自 public/
-└── server.key      # 来自 public/
-```
-
-**VS Code 一键构建**：按 `Ctrl+Shift+B`（或 Terminal → Run Task）执行默认任务 `build: 一键构建`，即调用 `script/build.sh`。
-
-**进阶用法**：
-
-```sh
-DIST_DIR=/tmp/out ./script/build.sh            # 自定义输出目录
-GOOS=arm64 GOARCH=arm64 ./script/build.sh      # 交叉编译（环境变量透传给 go build）
-```
-
-## 运行
-
-```sh
+./script/build.sh          # builds and produces dist/ (binary + public/ assets)
 cd dist
-mkdir -p files            # fs 根目录（按配置）
-echo hello > files/hello.txt
-mkdir -p www              # web 根目录（按配置）
-echo '<h1>hi</h1>' > www/index.html
 ./go_bin -config ../config/config.yaml
 ```
 
-访问：
+With the default config:
 
 ```sh
-curl http://localhost:3000/fs/       # 列出 fs 根目录
-curl http://localhost:3000/fs/hello.txt
-curl http://localhost:3000/web/          # web 模式：返回 www/index.html
-curl http://localhost:3000/web/app.js    # 存在则返回；不存在返回 404，由页面 JS 处理
+curl http://localhost:3000/fs/       # fs: directory listing + read-only downloads
+curl http://localhost:3000/          # web: static pages, unmatched paths fall back to index.html
 ```
 
-启用 HTTPS（配置 `tls.enable: true` 后重新构建运行）：
+### Configuration
 
-```sh
-curl -k https://localhost:3000/fs/
+`config/config.yaml.example` (both fs and web accept either a single object or a list):
+
+```yaml
+port: 3000          # listen port, default 3000
+
+tls:
+  enable: false     # true serves HTTPS on the same port
+  cert: server.crt  # certificate path (relative to the working directory)
+  key: server.key   # private key path (relative to the working directory)
+
+fs:
+  root: test/www    # folder to expose (relative to the working directory)
+  prefix: /fs       # GET access prefix
+  show_hidden: false  # whether hidden files are visible; false = fully inaccessible, restart after changes
+
+web:
+  root: test/www    # static file root (relative to the working directory)
+  prefix: /         # "/" takes over the whole site root, unmatched paths fall back to index.html
 ```
 
-运行后流程：http(s) 服务前台监听，启动日志逐行打印全部 fs/web 映射；服务随进程存活，由 systemd 守护。
+Notes:
 
-注意：
+- Relative paths resolve against the working directory; defaults are port `3000`, plain HTTP, fs root `./files` with `/fs` prefix, and web root `./www` with `/web` prefix
+- All prefixes (fs + web combined) must be globally unique; routes register in descending prefix order, so longer (more specific) prefixes match first, and the `/` catch-all naturally comes last
+- `fs.prefix` cannot be `/` (fs relies on directory-listing semantics); at most one web prefix may be `/`
 
-- fs 服务是只读的，仅允许 `GET`（其他方法返回 405）；不会改动所暴露的文件夹
-- `fs.root` 指向的文件夹不存在时服务仍会启动，只是访问时 404，并在日志中告警
-- 隐藏文件指 `.` 开头的条目；`fs.show_hidden: false` 时列表过滤点条目、且路径任一段以 `.` 开头的访问（含文件、目录、目录列表）一律 404，请求参数/Cookie 均无效；需要查看时改配置重启
-- web 模式无目录列表：目录请求回退到目录内 `index.html`（无则 404）；其余路径文件存在则返回、不存在一律 404，不做任何兜底，缺失资源由页面 JS 自行处理
+Try it with: `go run ./src -config config/config.yaml` — the test pages under `test/` demonstrate both the fs directory listing and front-end JS routing.
 
-## systemd 部署
+### systemd deployment
 
-参考 `config/example.service`，把 `[dir_path]` 替换为 `dist/` 绝对路径、`[exec_path]` 替换为二进制绝对路径（如需指定配置文件可追加 `-config /path/config.yaml`）后，放置到 `~/.config/systemd/user/` 并 `systemctl --user enable --now fs_server`。
+See `config/example.service`; replace `[dir_path]`, `[exec_path]`, and `[config_path]` with real absolute paths, drop the unit into `~/.config/systemd/user/`, then `systemctl --user enable --now fs_server`.

@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>fs_server 测试页</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <h1>fs_server 测试页</h1>
+    <nav>
+      <a href="/" data-route>首页</a>
+      <a href="/fs">fs 文件服务</a>
+      <a href="/hello" data-route>hello</a>
+    </nav>
+  </header>
+
+  <!-- 服务端渲染的初始视图；后续切换由 app.js 接管 -->
+  <main id="view">
+    <h2>首页</h2>
+    <p>上方两个子页面分别验证两种服务模式：</p>
+    <ul>
+      <li><code>/fs</code> —— 服务端系统文件映射（fs 模式，目录列表 + 只读下载）</li>
+      <li><code>/hello</code> —— 前端 JS 路由静态页；<code>/hello/{info}</code> 动态路由，info 段会显示在子页面上（试试 <a href="/hello/world" data-route>/hello/world</a>）</li>
+    </ul>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>

@@ -62,7 +62,21 @@ func (h *fs_handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.list_dir(w, r, full, name)
 		return
 	}
-	http.ServeFile(w, r, full)
+
+	// 原样返回文件：http.ServeFile 会把 URL 以 /index.html 结尾的请求 301 到 ./（目录索引语义），
+	// fs 模式是裸文件服务，改用 ServeContent 绕开该特例（保留 Range/条件请求/Content-Type 推断）
+	f, err := os.Open(full)
+	if err != nil {
+		http.Error(w, "404 page not found", http.StatusNotFound)
+		return
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		http.Error(w, "404 page not found", http.StatusNotFound)
+		return
+	}
+	http.ServeContent(w, r, fi.Name(), fi.ModTime(), f)
 }
 
 // 渲染目录列表：目录在前、文件在后，各自按文件名排序
