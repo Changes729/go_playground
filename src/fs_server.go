@@ -21,20 +21,17 @@ type fs_handler struct {
 	show_hidden bool   // 配置 fs.show_hidden：false 时隐藏文件完全不可访问，无任何运行时旁路
 }
 
-func register_fs(r *mux.Router, cfg *config) {
-	root := cfg.FS.Root
-	if _, err := os.Stat(root); err != nil {
-		log.Printf("警告: fs root %q 不可访问: %v", root, err)
+func register_fs(r *mux.Router, t *fs_config) {
+	if _, err := os.Stat(t.Root); err != nil {
+		log.Printf("警告: fs root %q 不可访问: %v", t.Root, err)
 	}
+	h := &fs_handler{root: t.Root, prefix: t.Prefix, show_hidden: t.ShowHidden}
 
-	prefix := cfg.FS.Prefix
-	h := &fs_handler{root: root, prefix: prefix, show_hidden: cfg.FS.ShowHidden}
-
-	// /fs/xxx -> root/xxx，仅允许 GET
-	r.PathPrefix(prefix + "/").Handler(http.StripPrefix(prefix, h)).Methods("GET")
-	// 访问 /fs 时重定向到 /fs/，让列表展示根目录
-	r.Path(prefix).HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, prefix+"/", http.StatusMovedPermanently)
+	// <prefix>/xxx -> root/xxx，仅允许 GET
+	r.PathPrefix(t.Prefix + "/").Handler(http.StripPrefix(t.Prefix, h)).Methods("GET")
+	// 访问 <prefix> 时重定向到 <prefix>/，让列表展示根目录
+	r.Path(t.Prefix).HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, t.Prefix+"/", http.StatusMovedPermanently)
 	}).Methods("GET")
 }
 
