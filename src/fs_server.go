@@ -1,7 +1,9 @@
-/** fs 文件服务：把配置指定的文件夹以只读方式通过 GET 暴露出去；隐藏文件是否可见由配置硬性控制 */
+// fs 文件服务：把配置指定的文件夹以只读方式通过 GET 暴露出去；隐藏文件是否可见由配置硬性控制
+// 两种呈现模式：fs（缺省）目录列表渲染 HTML；fs-api 目录列表返回 JSON 文件列表
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"html"
 	"log"
@@ -17,21 +19,30 @@ import (
 
 type fs_handler struct {
 	root        string // 对外暴露的文件夹
-	prefix      string // URL 前缀，如 /fs
-	show_hidden bool   // 配置 fs.show_hidden：false 时隐藏文件完全不可访问，无任何运行时旁路
+	prefix      string // URL 前缀，如 /fs 或 /fs-api
+	show_hidden bool   // 配置 show_hidden：false 时隐藏文件完全不可访问，无任何运行时旁路
+	api         bool   // fs-api 模式：目录列表返回 JSON 而非 HTML
 }
 
 func register_fs(r *mux.Router, t *fs_config) {
-	if _, err := os.Stat(t.Root); err != nil {
-		log.Printf("警告: fs root %q 不可访问: %v", t.Root, err)
+	register_fs_handler(r, t.Prefix, t.Root, t.ShowHidden, false)
+}
+
+func register_fs_api(r *mux.Router, t *fs_api_config) {
+	register_fs_handler(r, t.Prefix, t.Root, t.ShowHidden, true)
+}
+
+func register_fs_handler(r *mux.Router, prefix, root string, show_hidden, api bool) {
+	if _, err := os.Stat(root); err != nil {
+		log.Printf("警告: fs root %q 不可访问: %v", root, err)
 	}
-	h := &fs_handler{root: t.Root, prefix: t.Prefix, show_hidden: t.ShowHidden}
+	h := &fs_handler{root: root, prefix: prefix, show_hidden: show_hidden, api: api}
 
 	// <prefix>/xxx -> root/xxx，仅允许 GET
-	r.PathPrefix(t.Prefix + "/").Handler(http.StripPrefix(t.Prefix, h)).Methods("GET")
+	r.PathPrefix(prefix + "/").Handler(http.StripPrefix(prefix, h)).Methods("GET")
 	// 访问 <prefix> 时重定向到 <prefix>/，让列表展示根目录
-	r.Path(t.Prefix).HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, t.Prefix+"/", http.StatusMovedPermanently)
+	r.Path(prefix).HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, prefix+"/", http.StatusMovedPermanently)
 	}).Methods("GET")
 }
 
@@ -79,18 +90,35 @@ func (h *fs_handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	http.ServeContent(w, r, fi.Name(), fi.ModTime(), f)
 }
 
-// 渲染目录列表：目录在前、文件在后，各自按文件名排序
+// 渲染目录列表：目录在前、文件在后，各自按文件名排序；fs-api 模式输出 JSON，其余输出 HTML
 func (h *fs_handler) list_dir(w http.ResponseWriter, r *http.Request, dir, name string) {
-	rel := strings.TrimPrefix(name, "/")
-	entries, err := os.ReadDir(dir)
+	entries, err := h.collect_entries(dir)
 	if err != nil {
 		http.Error(w, "404 page not found", http.StatusNotFound)
 		return
 	}
 
+	display := strings.TrimSuffix(name, "/")
+	if display == "" {
+		display = "/"
+	}
+
+	if h.api {
+		h.write_json_list(w, entries)
+		return
+	}
+	h.write_html_list(w, display, entries)
+}
+
+// 读目录并整理成有序条目：show_hidden 关闭时过滤 "." 开头的条目；目录在前、文件在后，各自按文件名排序
+func (h *fs_handler) collect_entries(dir string) ([]os.DirEntry, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+
 	var dirs, files []os.DirEntry
 	for _, e := range entries {
-		// show_hidden 关闭时过滤 "." 开头的条目
 		if !h.show_hidden && strings.HasPrefix(e.Name(), ".") {
 			continue
 		}
@@ -104,19 +132,35 @@ func (h *fs_handler) list_dir(w http.ResponseWriter, r *http.Request, dir, name 
 	all := make([]os.DirEntry, 0, len(dirs)+len(files))
 	all = append(all, dirs...)
 	all = append(all, files...)
+	return all, nil
+}
 
-	var b strings.Builder
-	display := strings.TrimSuffix(name, "/")
-	if display == "" {
-		display = "/"
+// fs-api 目录列表：直接返回文件名数组，目录名以 "/" 结尾；目录在前、文件在后，各自按名排序
+func (h *fs_handler) write_json_list(w http.ResponseWriter, all []os.DirEntry) {
+	names := make([]string, 0, len(all)) // 预分配保证空目录输出 [] 而非 null
+	for _, e := range all {
+		name := e.Name()
+		if e.IsDir() {
+			name += "/"
+		}
+		names = append(names, name)
 	}
+
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	if err := json.NewEncoder(w).Encode(names); err != nil {
+		log.Printf("fs-api 编码目录列表失败: %v", err)
+	}
+}
+
+func (h *fs_handler) write_html_list(w http.ResponseWriter, display string, all []os.DirEntry) {
+	var b strings.Builder
 	b.WriteString("<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n")
 	b.WriteString("<title>fs " + html.EscapeString(display) + "</title>\n</head>\n<body>\n")
 	b.WriteString("<h2>fs " + html.EscapeString(display) + "</h2>\n")
 	b.WriteString("<hr>\n<ul>\n")
 
 	// 父目录链接（根目录除外）
-	if rel != "" {
+	if display != "/" {
 		b.WriteString("<li><a href=\"../\">../</a></li>\n")
 	}
 	for _, e := range all {

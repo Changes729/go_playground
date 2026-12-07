@@ -1,4 +1,4 @@
-/** 配置文件加载，yaml 格式，缺省值兜底；fs/web 支持单对象或对象列表两种写法 */
+/** 配置文件加载，yaml 格式；端口/TLS 走缺省值，fs/fs-api/web 均无缺省值，配置了才启动；支持单对象或对象列表两种写法 */
 package main
 
 import (
@@ -13,20 +13,16 @@ const (
 	default_port   = 3000
 	default_cert   = "server.crt"
 	default_key    = "server.key"
-	default_root   = "./files"
-	default_prefix = "/fs"
 	default_chrome = "/usr/bin/chromium-browser"
-
-	default_web_root   = "./www"
-	default_web_prefix = "/web"
 )
 
 type config struct {
-	Port    int             `yaml:"port"`
-	TLS     tls_config      `yaml:"tls"`
-	FS      fs_config_list  `yaml:"fs"`
-	Web     web_config_list `yaml:"web"`
-	Service service_option  `yaml:"service"`
+	Port    int                `yaml:"port"`
+	TLS     tls_config         `yaml:"tls"`
+	FS      fs_config_list     `yaml:"fs"`
+	FSAPI   fs_api_config_list `yaml:"fs_api"`
+	Web     web_config_list    `yaml:"web"`
+	Service service_option     `yaml:"service"`
 }
 
 type tls_config struct {
@@ -36,6 +32,13 @@ type tls_config struct {
 }
 
 type fs_config struct {
+	Root       string `yaml:"root"`
+	Prefix     string `yaml:"prefix"`
+	ShowHidden bool   `yaml:"show_hidden"`
+}
+
+// fs-api 与 fs 字段完全一致，仅目录列表的呈现不同（JSON 而非 HTML）
+type fs_api_config struct {
 	Root       string `yaml:"root"`
 	Prefix     string `yaml:"prefix"`
 	ShowHidden bool   `yaml:"show_hidden"`
@@ -57,6 +60,13 @@ func (l *fs_config_list) UnmarshalYAML(value *yaml.Node) error {
 	return decode_target_list(value, (*[]fs_config)(l))
 }
 
+// fs-api 配置允许 yaml 写单个对象或对象列表，统一解成列表
+type fs_api_config_list []fs_api_config
+
+func (l *fs_api_config_list) UnmarshalYAML(value *yaml.Node) error {
+	return decode_target_list(value, (*[]fs_api_config)(l))
+}
+
 // web 配置允许 yaml 写单个对象或对象列表，统一解成列表
 type web_config_list []web_config
 
@@ -64,7 +74,8 @@ func (l *web_config_list) UnmarshalYAML(value *yaml.Node) error {
 	return decode_target_list(value, (*[]web_config)(l))
 }
 
-// 单对象写法等价于单元素列表；空值（"fs:" 后无内容）解出一个零值对象，由缺省值兜底
+// 单对象写法等价于单元素列表；空值（"fs:" 后无内容）解出一个零值对象，
+// fs/fs-api/web 的零值条目都会被剔除（未配置不启动）
 func decode_target_list[T any](value *yaml.Node, out *[]T) error {
 	if value.Kind == yaml.SequenceNode {
 		return value.Decode(out)
@@ -107,38 +118,48 @@ func (c *config) fill_default() {
 	}
 }
 
-// 归一化 fs/web 列表：补缺省值、统一前缀形式、校验前缀冲突
+// 归一化 fs/fs-api/web 列表：三者均无缺省值（未配置不启动）；统一前缀形式、校验前缀冲突
 func (c *config) normalize_targets() error {
-	// 段缺失或为空时补一个零值条目，走缺省值，保持旧行为
-	if len(c.FS) == 0 {
-		c.FS = append(c.FS, fs_config{})
-	}
-	if len(c.Web) == 0 {
-		c.Web = append(c.Web, web_config{})
-	}
+	// 无参数的零值条目（如 "fs:" 后无内容、数组里的 {}）直接剔除，不启动服务
+	c.FS = prune_unmounted(c.FS)
+	c.FSAPI = prune_unmounted(c.FSAPI)
+	c.Web = prune_unmounted(c.Web)
 
 	for i := range c.FS {
 		t := &c.FS[i]
-		if t.Root == "" {
-			t.Root = default_root
+		if t.Root == "" || t.Prefix == "" {
+			return fmt.Errorf("fs.root 与 fs.prefix 必须同时配置")
 		}
-		t.Prefix = normalize_prefix(t.Prefix, default_prefix)
+		t.Prefix = normalize_prefix(t.Prefix, "")
 		if t.Prefix == "/" {
 			return fmt.Errorf("fs.prefix 不能为 \"/\"（根路径请交给 web 模式接管）")
 		}
 	}
+	for i := range c.FSAPI {
+		t := &c.FSAPI[i]
+		if t.Root == "" || t.Prefix == "" {
+			return fmt.Errorf("fs_api.root 与 fs_api.prefix 必须同时配置")
+		}
+		t.Prefix = normalize_prefix(t.Prefix, "")
+		if t.Prefix == "/" {
+			return fmt.Errorf("fs_api.prefix 不能为 \"/\"（根路径请交给 web 模式接管）")
+		}
+	}
 	for i := range c.Web {
 		t := &c.Web[i]
-		if t.Root == "" {
-			t.Root = default_web_root
+		if t.Root == "" || t.Prefix == "" {
+			return fmt.Errorf("web.root 与 web.prefix 必须同时配置")
 		}
-		t.Prefix = normalize_prefix(t.Prefix, default_web_prefix)
+		t.Prefix = normalize_prefix(t.Prefix, "")
 	}
 
-	// 所有前缀（fs+web 合并）必须全局唯一；嵌套允许，注册时按 prefix 降序（长前缀优先）防路径覆盖
-	seen := make([]string, 0, len(c.FS)+len(c.Web))
+	// 所有前缀（fs+fs-api+web 合并）必须全局唯一；嵌套允许，注册时按 prefix 降序（长前缀优先）防路径覆盖
+	seen := make([]string, 0, len(c.FS)+len(c.FSAPI)+len(c.Web))
 	for i := range c.FS {
 		seen = append(seen, c.FS[i].Prefix)
+	}
+	for i := range c.FSAPI {
+		seen = append(seen, c.FSAPI[i].Prefix)
 	}
 	for i := range c.Web {
 		seen = append(seen, c.Web[i].Prefix)
@@ -160,3 +181,19 @@ func normalize_prefix(prefix, def string) string {
 	}
 	return "/" + strings.Trim(prefix, "/")
 }
+
+// 无参数（零值）的挂载条目视为未配置，从列表中剔除，不启动对应服务
+func prune_unmounted[T interface{ zero_mount() bool }](list []T) []T {
+	out := make([]T, 0, len(list))
+	for _, t := range list {
+		if !t.zero_mount() {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// 零值条目（root 与 prefix 均空）视为未配置
+func (t fs_config) zero_mount() bool     { return t.Root == "" && t.Prefix == "" }
+func (t fs_api_config) zero_mount() bool { return t.Root == "" && t.Prefix == "" }
+func (t web_config) zero_mount() bool    { return t.Root == "" && t.Prefix == "" }

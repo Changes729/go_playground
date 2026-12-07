@@ -13,14 +13,25 @@ tls:
   cert: server.crt
   key: server.key
 
-# fs 文件服务：把 root 指定的文件夹通过 GET <prefix>/... 暴露出去
+# fs 文件服务：把 root 指定的文件夹通过 GET <prefix>/... 暴露出去，目录列表渲染为 HTML
+# 无缺省值：未配置（或写成空值）就不启动；root 与 prefix 必须同时配置
 fs:
   root: test/www
   prefix: /fs
   show_hidden: false  # 隐藏文件（"." 开头）是否可见；false 时完全不可访问，改配置后重启生效
 
+# fs-api 文件服务：配置与 fs 完全一致，但目录列表返回 JSON 文件列表而非 HTML；
+# 同样无缺省值，未配置就不启动
+# 返回纯 JSON 文件名数组，目录名以 "/" 结尾（目录在前、文件在后）：
+# ["docs/","a.txt"]
+fs_api:
+  root: test/www
+  prefix: /fs-api
+  show_hidden: false
+
 # web 静态文件服务：文件存在则返回；未命中路径一律通配符兜底到站点入口 index.html
 # （/ 挂载点），默认由前端接管处理
+# 同样无缺省值：未配置（或写成空值）就不启动；root 与 prefix 必须同时配置
 # prefix "/" 接管全站根路径；嵌套前缀按长度降序注册，/fs 比 "/" 更具体、优先匹配
 web:
   root: test/www
