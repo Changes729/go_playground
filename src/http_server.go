@@ -51,7 +51,7 @@ func http_server(cfg *config) error {
 		log.Printf("fs %s -> %q (show_hidden=%v)", cfg.FS[i].Prefix, cfg.FS[i].Root, cfg.FS[i].ShowHidden)
 	}
 	for i := range cfg.FSAPI {
-		log.Printf("fs-api %s -> %q (show_hidden=%v)", cfg.FSAPI[i].Prefix, cfg.FSAPI[i].Root, cfg.FSAPI[i].ShowHidden)
+		log.Printf("fs-api %s -> %q (mode=%s show_hidden=%v)", cfg.FSAPI[i].Prefix, cfg.FSAPI[i].Root, cfg.FSAPI[i].Mode, cfg.FSAPI[i].ShowHidden)
 	}
 	for i := range cfg.Web {
 		log.Printf("web %s -> %q", cfg.Web[i].Prefix, cfg.Web[i].Root)

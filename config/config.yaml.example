@@ -20,14 +20,18 @@ fs:
   prefix: /fs
   show_hidden: false  # 隐藏文件（"." 开头）是否可见；false 时完全不可访问，改配置后重启生效
 
-# fs-api 文件服务：配置与 fs 完全一致，但目录列表返回 JSON 文件列表而非 HTML；
-# 同样无缺省值，未配置就不启动
-# 返回纯 JSON 文件名数组，目录名以 "/" 结尾（目录在前、文件在后）：
-# ["docs/","a.txt"]
+# fs-api 文件服务：在 fs 配置基础上增加 mode 目录列表引擎选择；同样无缺省值，未配置就不启动
+#   mode: ripgrep（缺省）进程调用 rg 递归列出目标路径下的全部文件：
+#     GET  <prefix>/路径                 -> rg [--hidden] --no-ignore --files 路径
+#     POST <prefix>/路径，body 每行一个通配 -> 追加 -g 通配（body 为 "*.py" 等价 -g '*.py'）
+#   mode: fs 沿用单层目录列表（目录在前带 "/"、文件在后）：["docs/","a.txt"]
+# 两种引擎均返回按名排序的 JSON 数组；URL 参数 max 限制条数（缺省 16，max=0 不限制，非法值回落缺省）
+# show_hidden 决定是否加 --hidden，两种引擎下关闭时隐藏文件均无任何旁路
 fs_api:
   root: test/www
   prefix: /fs-api
   show_hidden: false
+  mode: ripgrep
 
 # web 静态文件服务：文件存在则返回；未命中路径一律通配符兜底到站点入口 index.html
 # （/ 挂载点），默认由前端接管处理

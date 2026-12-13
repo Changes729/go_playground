@@ -37,11 +37,13 @@ type fs_config struct {
 	ShowHidden bool   `yaml:"show_hidden"`
 }
 
-// fs-api 与 fs 字段完全一致，仅目录列表的呈现不同（JSON 而非 HTML）
+// fs-api 在 fs 字段基础上增加 mode：目录列表引擎，ripgrep（缺省，进程调用递归列出全部文件）
+// 或 fs（os.ReadDir 单层目录列表，目录名带 "/"）
 type fs_api_config struct {
 	Root       string `yaml:"root"`
 	Prefix     string `yaml:"prefix"`
 	ShowHidden bool   `yaml:"show_hidden"`
+	Mode       string `yaml:"mode"`
 }
 
 type service_option struct {
@@ -139,6 +141,11 @@ func (c *config) normalize_targets() error {
 		t := &c.FSAPI[i]
 		if t.Root == "" || t.Prefix == "" {
 			return fmt.Errorf("fs_api.root 与 fs_api.prefix 必须同时配置")
+		}
+		if t.Mode == "" {
+			t.Mode = mode_ripgrep // mode 缺省 ripgrep
+		} else if t.Mode != mode_fs && t.Mode != mode_ripgrep {
+			return fmt.Errorf("fs_api.mode 仅支持 \"fs\" 或 \"ripgrep\"，当前为 %q", t.Mode)
 		}
 		t.Prefix = normalize_prefix(t.Prefix, "")
 		if t.Prefix == "/" {
